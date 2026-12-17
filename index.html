@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1c1712">
+<title>Hearthworks</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/style.css?v=25">
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div id="res"></div>
+  <div id="goal"><span id="goalNum"></span><span id="goalText"></span><span id="season"></span></div>
+</div>
+
+<div id="toasts"></div>
+
+<div id="sheet" class="hidden">
+  <button id="sheetClose" aria-label="Close">×</button>
+  <div id="sheetBody"></div>
+</div>
+
+<div id="placebar" class="hidden">
+  <div id="placeMsg"></div>
+  <div class="row">
+    <button id="placeCancel">Cancel</button>
+    <button id="placeOk" class="primary">Place</button>
+  </div>
+</div>
+
+<div id="roadbar" class="hidden">
+  <div id="roadMsg"></div>
+  <div class="row3">
+    <button data-r="1">Track</button>
+    <button data-r="2">Cobbles</button>
+    <button data-r="3">Paving</button>
+    <button data-r="0">Remove</button>
+  </div>
+  <div class="row">
+    <button id="roadDone">Done</button>
+    <button id="roadNew">New start</button>
+    <button id="roadOk" class="primary">Lay it</button>
+  </div>
+</div>
+
+<div id="bar">
+  <button id="btnBuild" class="primary">Build</button>
+  <button id="btnPeople">Town <span id="idleN"></span></button>
+  <button id="btnMe">Home</button>
+  <button id="btnSpeed">1×</button>
+  <button id="btnMenu">⋯</button>
+</div>
+
+<script src="js/game.js?v=25"></script>
+</body>
+</html>
