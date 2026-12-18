@@ -1409,7 +1409,8 @@ function enginePlan(p, b) {
     const need = st.cost[r] - (b.inv[r] || 0) - inflight(b, r);
     if (need > 0 && total(r) > 0 && fetchFor(p, b, r, Math.min(6, need))) { dropAt(p, b); p.status = 'Hauling ' + RES_NAME[r].toLowerCase(); return; }
   }
-  const other = S.buildings.find(o => isSite(o) && o !== b);
+  // help on another site meanwhile, but never another Engine still waiting: two of them would hand the builder back and forth forever
+  const other = S.buildings.find(o => isSite(o) && o !== b && !(o.type === 'engine' && !o.built));
   if (other) return buildPlan(p, other);
   p.status = 'Waiting for ' + Object.keys(st.cost).filter(r => (b.inv[r] || 0) < st.cost[r]).map(r => RES_NAME[r].toLowerCase()).join(' + ');
   walkTo(p, b.x + Math.random() * b.w, b.y + b.h + 0.6 + Math.random()); p.q.push({ a: 'wait', t: 3 });
@@ -5176,7 +5177,7 @@ function boot() {
     if (window.innerWidth && (window.innerWidth !== sw || window.innerHeight !== sh)) { resize(); clampCam(); }
     const real = Math.min(0.05, (now - last) / 1000); last = now;
     frameT += real;
-    for (let i = 0; i < S.speed; i++) update(real);
+    try { for (let i = 0; i < S.speed; i++) update(real); } catch (e) { reportError(e); }   // a sim error must not blank the map
     easeCam(real);
     hudT -= real; if (hudT <= 0) { hudT = 0.25; updateHud(); refreshSheet(); }
     saveT -= real; if (saveT <= 0) { saveT = 10; save(); }
