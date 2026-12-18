@@ -541,6 +541,7 @@ const storages = () => {
   return storeList;
 };
 const total = r => { if (r === 'crowns') return Math.floor(S.crowns || 0); let n = 0; for (const b of S.buildings) if (b.built && b.store[r]) n += b.store[r]; return n; };
+const hasEngine = () => S.buildings.some(b => b.type === 'engine');
 const has = type => S.buildings.some(b => b.type === type && b.built);
 const staffed = type => S.buildings.some(b => b.type === type && b.built && b.workers.length > 0);
 const capOf = (b, r) => { const bt = BT[b.type]; return !bt.storage || (r && bt.holds && !bt.holds.includes(r)) ? 0 : bt.storage; };
@@ -4045,6 +4046,7 @@ const doorTile = b => [Math.floor(b.x + b.w / 2), b.y + b.h];
 function frontHost(x, y) { const o = occ[key(x, y)], b = o >= 0 && byId.get(o); return b && !BT[b.type].decor && b.kerb === undefined ? b : null; }
 function placeCheck(type, x, y, self) {   // self: a building being moved (its own tiles don't count against it)
   const bt = BT[type];
+  if (type === 'engine' && !self && hasEngine()) return { ok: false, why: 'The island has its Great Engine. There is only one.' };
   // a street piece set on a building's front row stands in front of it, on the pavement edge, taking no tile
   const host = bt.kerb && seenAt(x, y) && frontHost(x, y);
   if (host && host !== self) {
@@ -4761,7 +4763,7 @@ function renderSel() {
       work += `<div class="stepper fore"><span class="lbl">${!g ? 'No foreman yet: you set the numbers' : b.manual ? 'Set by you: the foreman keeps out' : 'Set by the foreman'}</span><button data-act="auto" class="wide" ${g && b.manual ? '' : 'disabled'}>Let the foreman decide</button></div>`;
     }
   }
-  const canDemo = b.type !== 'campfire' && !(b.type === 'engine' && (b.stage > 0 || b.built)) && !b.mv;
+  const canDemo = b.type !== 'campfire' && !(b.type === 'engine' && (b.built || b.stage > 0 && S.buildings.filter(o => o.type === 'engine').length < 2)) && !b.mv;   // a spare unfinished Engine can go
   const stages = b.type === 'engine' ? '<ul class="needs">' + ENGINE_STAGES.map((st, i) => `<li class="${i < b.stage ? 'ok' : 'no'}"><span>${i < b.stage ? '✓' : i === b.stage ? '▸' : '·'}</span> ${st.name}: ${Object.keys(st.cost).map(r => st.cost[r] + ' ' + RES_NAME[r].toLowerCase()).join(', ')}</li>`).join('') + '</ul>' : '';
   if (b.type === 'seedhouse' && b.built) {
     const c = cropOf(b);
@@ -4861,9 +4863,9 @@ function renderBuild() {
     return;
   }
   const items = BUILD_ORDER.map(t => {
-    const bt = BT[t], un = unlocked(t), afford = canAfford(bt.cost);
-    return `<button class="bitem ${un ? '' : 'locked'}" data-act="build" data-t="${t}" ${un && afford ? '' : 'disabled'}>
-      <span class="nm">${bt.name}</span>${costHtml(bt.cost)}<span class="ds">${bt.desc}</span></button>`;
+    const bt = BT[t], un = unlocked(t), afford = canAfford(bt.cost), one = t === 'engine' && hasEngine();   // only one Great Engine
+    return `<button class="bitem ${un && !one ? '' : 'locked'}" data-act="build" data-t="${t}" ${un && afford && !one ? '' : 'disabled'}>
+      <span class="nm">${bt.name}${one ? ' · already placed' : ''}</span>${costHtml(bt.cost)}<span class="ds">${bt.desc}</span></button>`;
   }).join('');
   const ru = S.goal >= G_ROADS;
   const roads = `<button class="bitem ${ru ? '' : 'locked'}" data-act="roads" ${ru ? '' : 'disabled'}><span class="nm">Roads</span><span class="cost"><span>tracks free · cobbles 1 stone a tile</span></span>
@@ -4922,7 +4924,9 @@ $('sheetBody').addEventListener('click', e => {
   if (act === 'crew-' || act === 'crew+') { S.crewManual = true; S.crew = Math.max(0, Math.min(12, S.crew + (act === 'crew+' ? 1 : -1))); staff(); renderTown(); }
   if (act === 'demo') {
     const b = byId.get(sel.b);
-    if (t.dataset.sure || !b.built) { refund(BT[b.type].cost, b.built ? 0.5 : 1); removeBuilding(b); closeSheet(); toast('Removed'); }
+    if (t.dataset.sure || !b.built) { refund(BT[b.type].cost, b.built ? 0.5 : 1);
+      if (b.type === 'engine' && !b.built) { if (b.inv) refund(b.inv, 1); for (let i = 0; i < (b.stage || 0); i++) refund(ENGINE_STAGES[i].cost, 1); }   // hauled loads and finished stages go back to the stores
+      removeBuilding(b); closeSheet(); toast('Removed'); }
     else { t.dataset.sure = 1; t.textContent = 'Tap again to tear it down'; }
   }
   if (act === 'build') startPlacing(t.dataset.t);
