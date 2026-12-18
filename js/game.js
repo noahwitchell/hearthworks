@@ -2083,7 +2083,7 @@ let sw = 0, sh = 0, dpr = 1;
 const cam = { x: W * T / 2, y: H * T / 2, z: 1 };
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);   // 2x is plenty, even on a 3x phone (Noah)
-  sw = window.innerWidth; sh = window.innerHeight;
+  sw = window.innerWidth || document.documentElement.clientWidth || screen.width; sh = window.innerHeight || document.documentElement.clientHeight || screen.height;
   cv.width = Math.round(sw * dpr); cv.height = Math.round(sh * dpr);
 }
 const zMin = () => Math.max(0.25, sw / (W * T * 0.95));
@@ -2208,11 +2208,11 @@ function paintRoads(g, x0, y0, x1, y1) {
     }
   }
 }
-function chunkCtx(c) { const g = c.cv.getContext('2d'); g.setTransform(CS, 0, 0, CS, -c.cx * CH * T * CS, -c.cy * CH * T * CS); return g; }
+function chunkCtx(c) { const g = c.cv.getContext('2d'); if (!g) return null; g.setTransform(CS, 0, 0, CS, -c.cx * CH * T * CS, -c.cy * CH * T * CS); return g; }
 function makeChunk(cx, cy) {
   const c = { cx, cy, cv: document.createElement('canvas') };
   c.cv.width = CPX; c.cv.height = CPX;
-  paintTiles(chunkCtx(c), cx * CH - 2, cy * CH - 2, cx * CH + CH + 2, cy * CH + CH + 2);
+  const cg = chunkCtx(c); if (cg) paintTiles(cg, cx * CH - 2, cy * CH - 2, cx * CH + CH + 2, cy * CH + CH + 2);
   chunks.push(c); chunkGrid[cy * CW + cx] = c;
   return c;
 }
@@ -2264,6 +2264,7 @@ function repaintTiles(x, y, r) {
       const rx0 = Math.max(x0, cx * CH), ry0 = Math.max(y0, cy * CH), rx1 = Math.min(x1, cx * CH + CH), ry1 = Math.min(y1, cy * CH + CH);
       // clip and clear on whole canvas pixels so the repaint leaves no seam
       const g = c.cv.getContext('2d'), k = T * CS, ox = cx * CH, oy = cy * CH;
+      if (!g) continue;
       const px0 = Math.floor((rx0 - ox) * k), py0 = Math.floor((ry0 - oy) * k), px1 = Math.ceil((rx1 - ox) * k), py1 = Math.ceil((ry1 - oy) * k);
       g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
       g.beginPath(); g.rect(px0, py0, px1 - px0, py1 - py0); g.clip(); g.clearRect(px0, py0, px1 - px0, py1 - py0);
@@ -3331,14 +3332,18 @@ function drawBuilding(b) {
 // Only a few are painted per frame, so a zoom never makes the whole town repaint at once; until a copy exists it falls back.
 const sprites = new Map();
 let spriteKPrev = 0, steadyN = 0, useSprites = true, inSprite = false, spritePx = 0, worldM = null, xformN = 0, spriteBudget = 0, spriteFrame = 0;
-const SPRITE_PX = 20e6, SPRITES_PER_FRAME = 30, spriteStat = { made: 0, direct: 0 };
+const PHONE = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+const SPRITE_PX = PHONE ? 6e6 : 20e6, SPRITES_PER_FRAME = 30, spriteStat = { made: 0, direct: 0 };
 // a cheap check that nothing (a ship's turn) has changed the transform since the frame began
 const xformOk = () => xformN === 0;
 const zoomStep = k => Math.pow(2, Math.ceil(Math.log2(k) * 4 - 1e-6) / 4);
 function makeSprite(sk, K, fx, fy, bx, by, bw, bh, paint) {
   const c = document.createElement('canvas');
-  c.width = Math.ceil(bw * K) + 3; c.height = Math.ceil(bh * K) + 3; spritePx += c.width * c.height;
-  const keep = ctx; ctx = c.getContext('2d');
+  c.width = Math.ceil(bw * K) + 3; c.height = Math.ceil(bh * K) + 3;
+  const g = c.getContext('2d');
+  if (!g) { c.width = c.height = 0; dropSprites(); useSprites = false; spriteOffT = frameT; return null; }
+  spritePx += c.width * c.height;
+  const keep = ctx; ctx = g;
   ctx.setTransform(K, 0, 0, K, 1 + fx - bx * K, 1 + fy - by * K);
   inSprite = true;
   let sp;
@@ -3375,9 +3380,14 @@ function spriteFrameStart(k) {
   spriteFrame++; spriteBudget = SPRITES_PER_FRAME;
   if (spritePx > SPRITE_PX) for (const [sk, sp] of sprites) {
     if (spritePx < SPRITE_PX * 0.7) break;
-    if (sp.used < spriteFrame - 2) { sprites.delete(sk); spritePx -= sp.c.width * sp.c.height; }
+    if (sp.used < spriteFrame - 2) { sprites.delete(sk); spritePx -= sp.c.width * sp.c.height; sp.c.width = sp.c.height = 0; }
   }
+  // the cache was dropped for lack of memory: try again after a while, smaller
+  if (!useSprites && spriteOffT >= 0 && frameT - spriteOffT > 30) { spriteOffT = -1; useSprites = true; }
 }
+// let go of every cached copy; zeroing the size frees the memory at once on iPhone (it otherwise waits for garbage collection)
+let spriteOffT = -1;
+function dropSprites() { for (const sp of sprites.values()) sp.c.width = sp.c.height = 0; sprites.clear(); spritePx = 0; }
 function homeBody(lvl, X, Y, Wp, Hp, n, fire) {
   const warm = fire;
   if (lvl === 0) {
@@ -5129,6 +5139,23 @@ function load() {
 }
 
 // ============================== BOOT ==============================
+// anything that goes wrong shows as a small note on screen (once per message), so a phone screenshot says what broke
+const errSeen = new Set();
+function reportError(e) {
+  const msg = (e && (e.message || e.reason && e.reason.message || e.reason) || String(e)) + '';
+  const where = e && e.stack ? (String(e.stack).match(/game\.js[^:]*:(\d+)/) || [])[1] : e && e.lineno;
+  const key = msg + where; if (errSeen.has(key) || errSeen.size > 4) return; errSeen.add(key);
+  try { console.error(e); } catch (_) {}
+  let box = document.getElementById('errNote');
+  if (!box) {
+    box = document.createElement('div'); box.id = 'errNote';
+    box.style.cssText = 'position:fixed;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 76px);z-index:99;background:rgba(60,18,14,.92);color:#f4e4c8;font:12px/1.35 -apple-system,sans-serif;padding:8px 10px;border-radius:10px;border:1px solid #a0522d;';
+    box.onclick = () => box.remove(); document.body.appendChild(box);
+  }
+  box.textContent = 'Something went wrong (tap to hide): ' + msg + (where ? ' · line ' + where : '');
+}
+window.addEventListener('error', e => reportError(e.error || e));
+window.addEventListener('unhandledrejection', e => reportError(e));
 function boot() {
   resize();
   if (!load()) { occ = new Int32Array(W * H).fill(-1); nodeAt = new Map(); byId = new Map(); pById = new Map(); roadN = 0; newGame(); }
@@ -5141,6 +5168,12 @@ function boot() {
   updateHud();
   let last = performance.now(), hudT = 0, saveT = 0;
   const loop = now => {
+    requestAnimationFrame(loop);
+    try { step(now); } catch (e) { reportError(e); if (useSprites) { dropSprites(); useSprites = false; spriteOffT = frameT; } }
+  };
+  const step = now => {
+    // a home-screen launch can report a 0-size window at boot and never send a resize: keep the canvas matched to the window
+    if (window.innerWidth && (window.innerWidth !== sw || window.innerHeight !== sh)) { resize(); clampCam(); }
     const real = Math.min(0.05, (now - last) / 1000); last = now;
     frameT += real;
     for (let i = 0; i < S.speed; i++) update(real);
@@ -5149,11 +5182,11 @@ function boot() {
     saveT -= real; if (saveT <= 0) { saveT = 10; save(); }
     draw();
     if (sheetMode === 'chart') drawChart();
-    requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
 }
 window.addEventListener('resize', () => { resize(); clampCam(); });
+window.addEventListener('pageshow', () => { resize(); clampCam(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 window.addEventListener('pagehide', save);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -5167,5 +5200,5 @@ window.__hw = { get S() { return S; }, update, islandJson, loadIslandText, setSp
   marshCenter, W, H, draw, ringR, guildActive, stocked, ENGINE_STAGES, get particles() { return particles; },
   roadCount, setRoad, findRoute, planRoad, fitWagons(b) { if (!canAfford(WAGON_COST)) return false; spend(WAGON_COST); b.lvl = 1; return true; }, reclaimTile, dredgeTarget, homesOnMade, startMove, cancelMove, moveWork, deepInReach, select, get deep() { return deep; }, greenTile, seedTarget, bareInReach, CROPS, roadOk, CX0, CY0, get road() { return road; },
   regen() { kerbs = new Map(); occ = new Int32Array(W * H).fill(-1); nodeAt = new Map(); byId = new Map(); pById = new Map(); particles = []; roadN = 0; routeCache.clear(); newGame(); buildGround(); fogDirty = true; return S; } };
-boot();
+try { boot(); } catch (e) { reportError(e); }
 })();
