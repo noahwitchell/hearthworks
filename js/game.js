@@ -1316,7 +1316,15 @@ function pickSite(p) {
   return best;
 }
 // a blocked worker lends a hand on the nearest construction site (one build stint, then re-plans)
+// helpBuild can come back round to itself (storage full → help the Engine → it sends the load back to storage → full again);
+// a second call while one is under way just says no, so the villager waits instead
+let helping = false;
 function helpBuild(p) {
+  if (helping) return false;
+  helping = true;
+  try { return helpBuild1(p); } finally { helping = false; }
+}
+function helpBuild1(p) {
   const site = S.buildings.filter(isSite).sort((a, c) => { const A = siteC(a), C = siteC(c); return dist(p.x, p.y, A.x, A.y) - dist(p.x, p.y, C.x, C.y); })[0];
   if (!site) return false;
   buildPlan(p, site); p.q[p.q.length - 1].stint = 4;
